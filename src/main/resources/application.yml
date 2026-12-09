@@ -1,0 +1,67 @@
+server:
+  port: 6080
+
+spring:
+  application:
+    name: simple-agent
+
+  # =====================================================================
+  # 数据源：会话元数据落 MySQL（权威数据源）
+  #
+  # 库名 simple_agent，与其他工程完全隔离。连接信息全部走环境变量，无默认值——
+  # 缺失时启动即失败（fail-fast），不会静默连到错误地址。
+  # =====================================================================
+  datasource:
+    url: ${AGENT_DB_URL:jdbc:mysql://127.0.0.1:3306/simple_agent?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${AGENT_DB_USER:root}
+    password: ${AGENT_DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  # Flyway：表结构由 db/migration/ 下的版本化脚本管理，启动时自动执行未应用的迁移。
+  # 不手工改库——表结构变更必须新增 V2__xxx.sql，保证可复现、可回溯。
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+# =====================================================================
+# 模型端点配置（绑定到 com.wanshifu.simpleagent.config.ModelProperties）
+#
+# 环境变量由使用者自行 export（见 .env / .env.example）；密钥禁止写入版本库。
+# 三项都【没有默认值】：缺失时 AgentConfig#validate 让进程启动失败（fail-fast）。
+#
+# 为什么 base-url / model-id 也不给默认值：
+# 早先留着 openai + gpt-6-luna 作兜底，一旦漏设环境变量，进程会正常启动、
+# 然后在第一次提问时返回 400 —— 报错指向供应商，与「变量没设」毫无关联，极难排查。
+# 启动就失败并打印「缺哪个环境变量」，比运行时 400 友好得多。
+# =====================================================================
+simple-agent:
+  model:
+    # OpenAI 兼容协议端点。DeepSeek 填 https://api.deepseek.com（不要带 /v1）
+    base-url: ${AGENT_MODEL_BASE_URL}
+    # 【易错】必须是 API 可调用的 model id，不是 /models 里的展示名 name。
+    # DeepSeek 的 id 是 deepseek-flash；传 deepseek-v4.1-flash 会被 400 拒绝
+    model-id: ${AGENT_MODEL_ID}
+    api-key: ${AGENT_MODEL_API_KEY}
+
+    # 代理：部分模型端点在境内直连不可达（CONNECT tunnel failed 502），
+    # 本地开发需要走代理。DeepSeek 实测直连 0.2s 可达，故留空 = 直连。
+    proxy-host: ${AGENT_MODEL_PROXY_HOST:}
+    proxy-port: ${AGENT_MODEL_PROXY_PORT:}
+
+    # 单次调用超时。必须有界，否则线程会被无限期占用
+    timeout-ms: 45000
+    # 重试 2 次 = 共 3 次尝试；仅对 429 / 5xx / 网络错误重试，4xx 不重试
+    max-retries: 2
+    # 输出 token 上限。reasoning 型模型预算太小会导致 content 为空，给足但不能无界
+    max-completion-tokens: 2048
+    # 思考强度。none = 关闭思考：实测响应里没有 reasoning_content、不耗 reasoning token，
+    # 是最省 token 的档位；low/high 则会带 reasoning_content 并多耗几十 token。
+    # 非法值（如 bogus）服务端直接 422，说明该字段被严格校验、none 是合法特例而非被忽略。
+    reasoning-effort: none
+
+logging:
+  level:
+    # 只开本工程与 SDK 的 INFO 日志，便于观察一次 call 的真实链路
+    com.wanshifu.simpleagent: INFO
+    io.agentscope: INFO

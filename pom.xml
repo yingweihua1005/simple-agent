@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      依赖清单：
+        - spring-boot-starter-web：HTTP 入口 + 静态测试页面
+        - spring-boot-starter-jdbc + mysql + flyway：会话元数据落 MySQL（权威数据源）
+        - agentscope-core：ReActAgent，本工程唯一的 Agent 类型
+        - agentscope-extensions-model-openai：OpenAI 兼容模型接入
+      【不引入】：
+        - agentscope-harness：它会在 build() 里强制注入本地文件态 stateStore +
+          默认 toolkit + compaction + workspace，与"零记忆"相悖（详见 README §为什么用 ReActAgent）
+        - spring-boot-starter-data-redis：Redis 只适合缓存/临时态，不能做会话的权威数据源
+        - 任何其他 Agent 框架（Spring AI / LangChain4j）：本工程统一用 AgentScope
+    -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.wanshifu</groupId>
+    <artifactId>simple-agent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>simple-agent</name>
+    <description>Agent 开发教学工程 · 裸问答（无记忆）</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <!-- AgentScope SDK 版本 -->
+        <agentscope.version>2.0.4</agentscope.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- 会话元数据持久化：JdbcTemplate 足够，不引入 ORM（会话表结构简单，SQL 一眼看懂） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Flyway：表结构由版本化脚本管理，不手工改库。脚本在 db/migration/ -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+
+        <!-- AgentScope 核心：ReActAgent / Msg / Toolkit 都在这里 -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-core</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+
+        <!-- OpenAI 兼容模型接入（chat/completions 协议） -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-extensions-model-openai</artifactId>
+            <version>${agentscope.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

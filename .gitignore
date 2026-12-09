@@ -1,0 +1,20 @@
+# 密钥与本地环境配置，禁止入库
+.env
+.env.local
+
+# Maven 构建产物
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# AgentScope 本地状态目录（S2 之后若使用文件态 stateStore 会落在这里）
+.agentscope/
+
+# 临时备份（git 建立前的手工备份；git 就绪后由版本历史替代）
+.workbuddy/backups/
+
+# 系统文件
+.DS_Store
