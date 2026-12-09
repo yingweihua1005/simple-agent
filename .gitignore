@@ -13,8 +13,8 @@ target/
 # AgentScope 本地状态目录（S2 之后若使用文件态 stateStore 会落在这里）
 .agentscope/
 
-# 临时备份（git 建立前的手工备份；git 就绪后由版本历史替代）
-.workbuddy/backups/
+# 内部工作记录（方案、日志、临时备份），不对外发布
+.workbuddy/
 
 # 系统文件
 .DS_Store
