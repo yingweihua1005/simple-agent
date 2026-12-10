@@ -123,43 +123,6 @@ public class SessionRepository {
     }
 
     /**
-     * 读取会话当前的乐观锁版本号。
-     *
-     * <p>提问链路用它<b>同时完成两件事</b>：归属校验（查不到就是伪造或已删除的 sessionId）
-     * 与取版本号（提交时要用它做 CAS）。比先 {@code exists} 再单独查版本号少一次查询。
-     *
-     * @param sessionId 会话标识
-     * @return 版本号；会话不存在时为空
-     */
-    public Optional<Long> findVersionBySessionId(String sessionId) {
-        List<Long> rows = jdbcTemplate.query(
-                "SELECT version FROM chat_session WHERE session_id = ?",
-                (rs, rowNum) -> rs.getLong("version"),
-                sessionId);
-        return rows.stream().findFirst();
-    }
-
-    /**
-     * 原子地比对并递增版本号（CAS）。
-     *
-     * <p>SQL 里的 {@code WHERE version = ?} 是关键：数据库在执行这条 UPDATE 时会
-     * 对该行加行锁，<b>比较与递增是原子的</b>。两个并发请求读到同一个版本号时，
-     * 只有先到的那条 UPDATE 会影响 1 行，后到的影响 0 行——不会两个都成功。
-     *
-     * <p>调用方根据返回值决定：1 行 = 拿到提交权；0 行 = 期间有别的请求提交过，本次必须放弃。
-     *
-     * @param sessionId       会话标识
-     * @param expectedVersion 读历史时记下的版本号
-     * @return 影响行数：1 表示版本号匹配且已 +1；0 表示版本号已变化（并发冲突）或会话已被删除
-     */
-    public int casBumpVersion(String sessionId, long expectedVersion) {
-        return jdbcTemplate.update(
-                "UPDATE chat_session SET version = version + 1 "
-                        + "WHERE session_id = ? AND version = ?",
-                sessionId, expectedVersion);
-    }
-
-    /**
      * 把 JDBC Timestamp 安全转成 LocalDateTime。
      *
      * @param timestamp JDBC 时间戳，可能为 null

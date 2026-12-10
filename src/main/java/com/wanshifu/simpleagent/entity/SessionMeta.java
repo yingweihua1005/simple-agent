@@ -5,9 +5,8 @@ import java.time.LocalDateTime;
 /**
  * 会话元数据，对应数据库表 {@code chat_session}。
  *
- * <p><b>为什么不存对话内容</b>：会话表只放元数据（标识、标题、时间）。
- * 对话消息在 {@code chat_message} 表里，由 {@link ChatMessage} 承载——
- * 两者按 sessionId 关联，职责分开：列表页只读元数据，点开会话才读消息。
+ * <p><b>为什么不存对话内容</b>：本工程是「零记忆」，服务端不保存对话内容。
+ * 会话列表里只有元数据，点开一个会话看到的是空对话——这正是要观察的现象。
  *
  * <p><b>为什么不用 ORM 实体注解</b>：本工程用 JdbcTemplate + 手写 SQL，
  * 表结构与 SQL 都能一眼看懂，不需要引入 MyBatis-Plus 这类额外框架。

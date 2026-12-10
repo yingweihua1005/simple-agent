@@ -195,7 +195,7 @@
   <aside class="side">
     <div class="side-head">
       <div class="brand">simple-agent</div>
-      <div class="stage">短期记忆（历史落库）</div>
+      <div class="stage">裸问答（无记忆）</div>
     </div>
     <button class="new-btn" id="newBtn" type="button"><span class="plus">+</span>新建会话</button>
     <div class="side-label">会话列表</div>
@@ -227,9 +227,8 @@ const headSubEl = document.getElementById('headSub');
 
 // 当前选中的会话。sessionId 由服务端签发，这里只保存，绝不自己生成
 let current = null;
-
-// 【关键】对话内容不在前端存一份：历史以服务端为准，
-// 切换会话、刷新页面都重新拉。这样「历史真的落库了」才看得见。
+// 每个会话的对话气泡在内存里按 sessionId 存一份，切回会话时重画
+const localBubbles = new Map();
 
 function shortId(id) {
   return id.length > 18 ? id.slice(0, 18) + '…' : id;
@@ -244,10 +243,28 @@ function renderPlaceholder() {
     '<p>在下方输入问题开始提问。</p>' +
     '<div class="note">' +
     '<b>现象提示</b><br>' +
-    '本工程有短期记忆：同一个会话里连续提问，模型答得出上一句。<br>' +
-    '历史消息存在 MySQL 的 chat_message 表里，每次提问前读出来、连同本轮一起发给模型。' +
+    '本工程是零记忆：同一个会话里连续提问，模型也记不住上一句。<br>' +
+    '每提一个问题，服务端回答完就会清空该会话的对话记录。' +
     '</div>';
   chatEl.appendChild(div);
+}
+
+function renderChat() {
+  if (!current) {
+    chatEl.innerHTML = '';
+    const div = document.createElement('div');
+    div.className = 'placeholder';
+    div.innerHTML = '<h2>还没有选择会话</h2><p>点左侧「新建会话」开始提问。</p>';
+    chatEl.appendChild(div);
+    return;
+  }
+  const list = localBubbles.get(current.sessionId) || [];
+  if (list.length === 0) {
+    renderPlaceholder();
+    return;
+  }
+  chatEl.innerHTML = '';
+  for (const b of list) appendBubble(b.role, b.label, b.text);
 }
 
 function appendBubble(role, label, text) {
@@ -265,41 +282,9 @@ function appendBubble(role, label, text) {
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
-// 从服务端拉该会话的历史消息。历史是权威数据源，前端只负责画
-async function loadMessages(sessionId) {
-  const res = await fetch('/api/sessions/' + sessionId + '/messages');
-  if (!res.ok) return [];
-  return await res.json();
-}
-
-// 重画对话区：始终以服务端返回的历史为准
-async function renderChat() {
-  if (!current) {
-    chatEl.innerHTML = '';
-    const div = document.createElement('div');
-    div.className = 'placeholder';
-    div.innerHTML = '<h2>还没有选择会话</h2><p>点左侧「新建会话」开始提问。</p>';
-    chatEl.appendChild(div);
-    return;
-  }
-  const sid = current.sessionId;
-  const list = await loadMessages(sid);
-  // 等待期间用户可能已经切到别的会话了，过期结果直接丢弃，避免画错会话
-  if (!current || current.sessionId !== sid) return;
-
-  chatEl.innerHTML = '';
-  if (list.length === 0) {
-    renderPlaceholder();
-    return;
-  }
-  for (const m of list) {
-    // role 取值与 SDK 的 MsgRole 同名：USER / ASSISTANT
-    if (m.role === 'USER') {
-      appendBubble('user', '你', m.content);
-    } else {
-      appendBubble('agent', 'Agent', m.content);
-    }
-  }
+function pushBubble(sessionId, role, label, text) {
+  if (!localBubbles.has(sessionId)) localBubbles.set(sessionId, []);
+  localBubbles.get(sessionId).push({ role, label, text });
 }
 
 // 拉取会话列表（服务端签发的会话，来自 MySQL）
@@ -330,8 +315,8 @@ async function loadSessions() {
     del.title = '删除会话';
     del.addEventListener('click', async e => {
       e.stopPropagation();
-      // 删除会话时，消息由外键 ON DELETE CASCADE 一并清掉，前端不用管
       await fetch('/api/sessions/' + s.sessionId, { method: 'DELETE' });
+      localBubbles.delete(s.sessionId);
       if (current && current.sessionId === s.sessionId) {
         current = null;
         updateHead();
@@ -366,10 +351,10 @@ function updateHead() {
   inputEl.focus();
 }
 
-async function selectSession(s) {
+function selectSession(s) {
   current = s;
   updateHead();
-  await renderChat();
+  renderChat();
   loadSessions();
 }
 
@@ -382,7 +367,7 @@ async function createSession() {
     return;
   }
   const meta = await res.json();
-  await selectSession(meta);
+  selectSession(meta);
 }
 
 async function send() {
@@ -391,13 +376,11 @@ async function send() {
   if (!message) return;
 
   const sid = current.sessionId;
+  pushBubble(sid, 'user', '你', message);
+  appendBubble('user', '你', message);
   inputEl.value = '';
   sendBtn.disabled = true;
-  // 先把提问画出来（乐观渲染），让用户立刻看到自己问了什么；
-  // 真正的结果以服务端历史为准，下面会重画
-  appendBubble('user', '你', message);
 
-  let errText = null;
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
@@ -406,24 +389,24 @@ async function send() {
     });
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
-      errText = 'HTTP ' + res.status + '：' + (errBody.message || JSON.stringify(errBody));
+      const text = 'HTTP ' + res.status + '：' + (errBody.message || JSON.stringify(errBody));
+      pushBubble(sid, 'err', '错误', text);
+      appendBubble('err', '错误', text);
+      return;
     }
+    const data = await res.json();
+    pushBubble(sid, 'agent', 'Agent', data.reply);
+    appendBubble('agent', 'Agent', data.reply);
+    // 首句提问会成为会话标题，重新拉一次列表让左侧同步
+    await loadSessions();
   } catch (e) {
-    errText = '网络错误：' + e;
+    const text = '网络错误：' + e;
+    pushBubble(sid, 'err', '错误', text);
+    appendBubble('err', '错误', text);
+  } finally {
+    sendBtn.disabled = false;
+    inputEl.focus();
   }
-
-  // 无论成败都重画一次：成功时历史里已包含这一问一答；
-  // 失败（含 409 并发冲突）时服务端一条都没写，刚才乐观画上去的提问会被抹掉——
-  // 这正是「失败不留痕」的直接体现
-  await renderChat();
-  if (errText && current && current.sessionId === sid) {
-    appendBubble('err', '错误', errText);
-  }
-
-  // 首句提问会成为会话标题，重新拉一次列表让左侧同步
-  await loadSessions();
-  sendBtn.disabled = false;
-  inputEl.focus();
 }
 
 sendBtn.addEventListener('click', send);

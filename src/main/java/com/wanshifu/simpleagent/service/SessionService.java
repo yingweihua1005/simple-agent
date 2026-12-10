@@ -106,50 +106,10 @@ public class SessionService {
     }
 
     /**
-     * 读取会话当前的乐观锁版本号，同时完成归属校验。
-     *
-     * <p><b>提问链路的第一个调用</b>：客户端传上来的 sessionId 可能是伪造的、也可能是别人的，
-     * 必须先校验。查不到就直接拒绝——不能让伪造标识读到别人的历史消息，更不能让它消耗模型额度。
-     *
-     * <p>把「校验存在」和「取版本号」合成一次查询：版本号在提交时要用，
-     * 分成两次查询既多一次往返，又可能在两次查询之间发生并发提交。
-     *
-     * @param sessionId 会话标识
-     * @return 当前版本号
-     * @throws NoSuchElementException 会话不存在（伪造或已被删除）
-     */
-    public long currentVersion(String sessionId) {
-        return sessionRepository.findVersionBySessionId(sessionId)
-                .orElseThrow(() -> {
-                    log.warn("拒绝提问：sessionId 不存在（伪造或已删除） sessionId={}", sessionId);
-                    return new NoSuchElementException("会话不存在：" + sessionId);
-                });
-    }
-
-    /**
-     * 原子地比对并递增版本号，拿到「本轮提交权」。
-     *
-     * <p>由 {@code ChatMessageService#appendRound} 在写消息之前调用：
-     * 版本号对得上才允许写，对不上说明读历史之后有别的请求先提交了，本轮必须整体放弃。
-     *
-     * @param sessionId       会话标识
-     * @param expectedVersion 读历史时记下的版本号
-     * @return true 表示版本号匹配且已 +1；false 表示并发冲突或会话已被删除
-     */
-    public boolean casBumpVersion(String sessionId, long expectedVersion) {
-        return sessionRepository.casBumpVersion(sessionId, expectedVersion) > 0;
-    }
-
-    /**
      * 用首句提问更新会话标题。
      *
      * <p>只在标题还是默认的「新会话」时更新，保证标题稳定为第一句话，
      * 后续提问不会反复改写列表里显示的名字。
-     *
-     * <p><b>现在由 {@code ChatMessageService#appendRound} 在写消息的同一事务里调用</b>：
-     * 标题与消息必须一起成功或一起失败，否则会出现「标题改了但消息没写进去」。
-     * 本方法保留 {@code @Transactional}，但 Spring 默认传播级别是 REQUIRED——
-     * 外层已有事务时<b>直接加入</b>，不会另起事务。
      *
      * @param sessionId 会话标识
      * @param message   首句提问内容

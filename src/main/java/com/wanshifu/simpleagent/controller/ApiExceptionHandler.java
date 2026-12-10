@@ -1,6 +1,5 @@
 package com.wanshifu.simpleagent.controller;
 
-import com.wanshifu.simpleagent.exception.SessionConflictException;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -19,7 +18,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * 「会话不存在」是客户端传错了标识，应该返回 404；「message 为空」是请求本身不合法，
  * 应该返回 400——都返回 500 会让前端无法区分「我传错了」和「服务端挂了」。
  *
- * <p><b>handler 的匹配顺序</b>：Spring 优先选类型最精确的那个，所以下面几个方法各管一段，
+ * <p><b>handler 的匹配顺序</b>：Spring 优先选类型最精确的那个，所以下面两个方法各管一段，
  * 不会互相抢。{@code handleInternal} 兜住剩下的全部。
  *
  * @author simple-agent
@@ -64,25 +63,6 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorBody> handleNotFound(NoSuchElementException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new ErrorBody(HttpStatus.NOT_FOUND.value(), e.getMessage()));
-    }
-
-    /**
-     * 处理会话并发冲突，返回 409。
-     *
-     * <p>触发场景：同一个 sessionId 的两个请求并发提交，只有先到的那个写成功，
-     * 后到的因为版本号对不上而整轮放弃。它不是「服务端故障」，也不是「客户端传错」，
-     * 而是<b>资源状态冲突</b>——调用方应当稍后重试。
-     *
-     * <p><b>为什么不能落到兜底的 500</b>：500 会被前端当成「服务挂了」，
-     * 而 409 明确告诉调用方「是你这次提交跟别人撞了，重发即可」。
-     *
-     * @param e 并发冲突异常
-     * @return 409 响应
-     */
-    @ExceptionHandler(SessionConflictException.class)
-    public ResponseEntity<ErrorBody> handleConflict(SessionConflictException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ErrorBody(HttpStatus.CONFLICT.value(), e.getMessage()));
     }
 
     /**
