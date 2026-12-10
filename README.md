@@ -72,8 +72,14 @@ Agent 开发教学工程。**核心目标：跑通一次模型问答，并且彻
 > 模型请求体里只有 model / messages / token 上限等参数。它只是 Java 进程内部
 > 「这次调用用哪份对话记录」的钥匙。
 
-**所以 `ChatService` 在每次回答完成后（finally 里），调用 SDK 官方的 `agent.clearStateCache(null, sessionId)`
-显式清空该会话的对话记录**，让下一次同 sessionId 的调用从空白状态开始。
+**所以 `ChatService` 在每次回答完成后（finally 里），调用 SDK 官方的 `agent.clearContext(null, sessionId)`
+显式清空该会话的对话上下文**，让下一次同 sessionId 的调用从空白状态开始。
+
+> **为什么用 `clearContext` 而不是 `clearStateCache`**：两者都能清，但语义不同。
+> `clearStateCache` 的 Javadoc 写明它「只释放进程内缓存，**不删除 stateStore 里的状态**，
+> 后续 call 会从 store 重新加载」——现在没配 stateStore 所以有效，一旦将来配上就会**静默失效**。
+> `clearContext` 清的是「模型可见的对话上下文」，会重新加载持久化状态、清空、再立即持久化，
+> 配不配 stateStore 都正确；同时保留 session 身份、权限配置、工具状态。
 
 #### 为什么 Agent 是单例，而不是每次请求 build 一个
 
@@ -83,9 +89,9 @@ Agent 开发教学工程。**核心目标：跑通一次模型问答，并且彻
 常驻 Web 服务的标准形态就是**应用启动时建一个实例、全程复用**（`AgentConfig#agent` 单例 Bean）。
 「每请求 build 新实例」是官方给短命/临时场景的另一种生命周期，不是 Web 服务的常规写法。
 
-> **动手实验**：把 `ChatService` finally 里的 `clearStateCache` 那行注释掉，重启后在**同一个会话**里
-> 连问两句「我上一句问了什么」，你会看到模型答得出来——说明记录确实被 SDK 存在了进程里，
-> 平时只是被我们清掉了。
+> **动手实验**：把 `ChatService` finally 里的 `clearContext` 那行注释掉，重启后在**同一个会话**里
+> 先问「我叫小明，请记住」再问「我叫什么名字」，你会看到模型答得出「小明」——说明上下文确实被 SDK
+> 存在了进程里，平时只是被我们清掉了。
 
 ## 四、怎么跑
 
@@ -151,8 +157,8 @@ curl -i -X POST http://localhost:6080/api/chat \
 
 1. **改系统提示词**：把 `AgentConfig.SYSTEM_PROMPT` 改成「你只能用英文回答」，重启验证行为变化。
    → 理解提示词如何塑造 Agent 行为。
-2. **注释掉 clearStateCache**：按 §3.3 的说明注释掉 finally 里那行，重启后在同一个会话里连问两句，
-   验证模型开始记住上一句。→ 亲眼看到 SDK 进程内的对话记录在起作用。
+2. **注释掉 clearContext**：按 §3.3 的说明注释掉 finally 里那行，重启后在同一个会话里连问两句，
+   验证模型开始记住上一句。→ 亲眼看到 SDK 进程内的对话上下文在起作用。
 3. **把归属校验去掉**：把 `ChatService` 开头那段 `sessionService.exists(...)` 判断注释掉，
    验证伪造的 sessionId 也能提问。→ 理解为什么服务端签发 + 校验缺一不可。
 

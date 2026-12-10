@@ -157,8 +157,8 @@ public class AgentConfig {
      * </ul>
      *
      * <p><b>零记忆的配套动作在 ChatService</b>：每次回答完调
-     * {@code clearStateCache(null, sessionId)} 释放槽位。不配 stateStore 只是不落盘，
-     * 进程内那份记录还在——清掉它才算真正零记忆。
+     * {@code clearContext(null, sessionId)} 清空该会话的模型可见上下文。不配 stateStore
+     * 只是不落盘，进程内那份上下文还在——清掉它才算真正零记忆。
      *
      * <p><b>maxIters 的含义</b>：ReAct 循环的最大迭代次数。现在没有工具，模型一轮就答完，
      * 用不到这个上限；但它必须存在——没有上限的话，一旦模型行为异常（反复要求调工具），

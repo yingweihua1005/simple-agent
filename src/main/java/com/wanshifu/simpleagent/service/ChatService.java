@@ -20,9 +20,10 @@ import org.springframework.stereotype.Service;
  * {@code RuntimeContext} 里的 sessionId 定位自己那份，互不干扰；同一会话的并发调用
  * SDK 自动串行化，不同会话并行。常驻 Web 服务的标准形态：启动时建一个、全程复用。
  *
- * <p><b>零记忆怎么做到的</b>：不配 stateStore 只是「不落盘」，进程内存里那份记录
- * 还在。所以每次回答完（无论成败）调 {@code clearStateCache} 释放该会话的槽位——
- * 下一次同一 sessionId 的 call 从空白记录开始，模型自然答不出上一句。
+ * <p><b>零记忆怎么做到的</b>：不配 stateStore 只是「不落盘」，进程内存里那份对话上下文
+ * 还在（单例 Agent 的 stateCache 跨请求存活）。所以每次回答完（无论成败）调
+ * {@code clearContext} 清空该会话的模型可见上下文——下一次同一 sessionId 的 call
+ * 从空白上下文开始，模型自然答不出上一句。
  *
  * @author simple-agent
  */
@@ -64,9 +65,9 @@ public class ChatService {
      * 调用是异步的——方法立即返回，实际模型请求在订阅后才发生。这里用 {@code .block()}
      * 变回同步，代码更好懂；代价是当前线程被占用。
      *
-     * <p><b>异常语义</b>：模型调用失败（超时、密钥错误、端点不可达）时 {@code block()}
-     * 抛异常，由 {@code ApiExceptionHandler} 转成 500 响应。finally 保证无论成败
-     * 都释放该会话的记录槽位。
+ * <p><b>异常语义</b>：模型调用失败（超时、密钥错误、端点不可达）时 {@code block()}
+ * 抛异常，由 {@code ApiExceptionHandler} 转成 500 响应。finally 保证无论成败
+ * 都清空该会话的对话上下文。
      *
      * @param message   用户提问
      * @param sessionId 会话标识，必须是服务端签发过的；同一会话窗口的多次请求应传同一个值
@@ -112,11 +113,24 @@ public class ChatService {
             log.info("生成回答：sessionId={} length={}", sessionId, reply.length());
             return reply;
         } finally {
-            // 零记忆的关键一步：释放该会话在 Agent 内部的对话记录槽位，
-            // 让下一次同 sessionId 的调用从空白记录开始。
-            // 放 finally 而不是成功路径末尾——call 中途失败（超时/密钥错误）时
-            // 用户消息可能已经写进记录，不清掉会泄漏给下一次同会话调用。
-            agent.clearStateCache(null, sessionId);
+            // 零记忆的关键一步：清空该会话在 Agent 内部累积的对话上下文，
+            // 让下一次同 sessionId 的调用从空白上下文开始。
+            //
+            // 为什么必须清：Agent 是单例复用（AgentConfig#agent），stateCache 是实例字段
+            // （ReActAgent.java:286）。没配 stateStore 时 activateSlotForContext 用
+            // computeIfAbsent 复用同 sessionId 的 AgentState，而 doCallInner→addToContext
+            // 会把每次输入 addAll 进上下文——不清就会累积，模型答得出上一句。
+            // 实测去掉本行后，问「我叫小明」再问「我叫什么」会答出「小明」。
+            //
+            // 为什么用 clearContext 而不是 clearStateCache：后者只释放进程内缓存，
+            // Javadoc 明确「不删除 stateStore 里的状态，后续 call 会从 store 重新加载」——
+            // 一旦将来配了 stateStore，它会静默失效。clearContext 则会重新加载持久化状态、
+            // 清空上下文、再立即持久化，两种情况都正确。
+            //
+            // 为什么放 finally 而不是成功路径末尾：call 中途失败（超时/密钥错误）时
+            // SDK 的 saveStateAfterCallFailure 只做持久化、不回滚已写入的上下文，
+            // 不清掉会残留在进程里，泄漏给下一次同会话的调用。
+            agent.clearContext(null, sessionId);
         }
     }
 }
